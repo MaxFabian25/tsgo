@@ -5,14 +5,15 @@ use ets_fixable::{Context, FixAction, Fixable};
 use ets_rewriter::Tracker;
 use ets_rules::MissedPipeableOpportunityMatch;
 use ets_shim::P;
-use ets_shim::ast::SourceFile;
+use ets_shim::ast::{self, SourceFile};
 use ets_shim::diagnostics::{self as tsdiag, Message};
 use ets_shim::ls::CodeAction;
+use ets_typeparser::TransformationKind;
 
 /// Rust-only: the fixable's message (Go spells it out in `ErrorCodes`).
 static MESSAGE: &Message = &tsdiag::THIS_NESTED_CALL_STRUCTURE_HAS_A_PIPEABLE_FORM_0_PIPE_REPRESENTS_THE_SAME_CALL_SEQUENCE_IN_PIPE_STYLE_AND_MAY_BE_EASIER_TO_READ_EFFECT_MISSED_PIPEABLE_OPPORTUNITY;
 
-// go: internal/fixables/missed_pipeable_opportunity.go:12 MissedPipeableOpportunityFix 35af22400f2b40b0
+// go: internal/fixables/missed_pipeable_opportunity.go:13 MissedPipeableOpportunityFix 35af22400f2b40b0
 pub static MISSED_PIPEABLE_OPPORTUNITY_FIX: LazyLock<Fixable> = LazyLock::new(|| Fixable {
     name: "missedPipeableOpportunity",
     description: "Convert to pipe style",
@@ -21,7 +22,7 @@ pub static MISSED_PIPEABLE_OPPORTUNITY_FIX: LazyLock<Fixable> = LazyLock::new(||
     run: run_missed_pipeable_opportunity_fix,
 });
 
-// go: internal/fixables/missed_pipeable_opportunity.go:20 runMissedPipeableOpportunityFix 0c32f2acead3b839
+// go: internal/fixables/missed_pipeable_opportunity.go:21 runMissedPipeableOpportunityFix ac64581cecce8876
 fn run_missed_pipeable_opportunity_fix(ctx: &mut Context<'_, '_>) -> Vec<CodeAction> {
     let sf = ctx.source_file;
 
@@ -46,6 +47,21 @@ fn run_missed_pipeable_opportunity_fix(ctx: &mut Context<'_, '_>) -> Vec<CodeAct
         return Vec::new();
     };
 
+    for i in matched.pipeable_start_index + 1..matched.reported_count {
+        let step = matched.flow.transformations().at(i);
+        if step.kind() != TransformationKind::DataFirst {
+            continue;
+        }
+        for (_, &arg) in step.args().all() {
+            if !ast::is_function_expression_or_arrow_function(ast::skip_parentheses(arg))
+                && !ctx.type_parser.is_expression_value_stable_at_location(arg, matched.node)
+                && !ctx.type_parser.is_declaration_file_module_constant(arg)
+            {
+                return Vec::new();
+            }
+        }
+    }
+
     if let Some(action) = ctx.new_fix_action(FixAction {
         description: "Convert to pipe style".to_string(),
         run: Box::new(move |tracker| {
@@ -57,7 +73,7 @@ fn run_missed_pipeable_opportunity_fix(ctx: &mut Context<'_, '_>) -> Vec<CodeAct
     Vec::new()
 }
 
-// go: internal/fixables/missed_pipeable_opportunity.go:58 buildMissedPipeableReplacement b433b8e7066c9add
+// go: internal/fixables/missed_pipeable_opportunity.go:73 buildMissedPipeableReplacement b433b8e7066c9add
 // buildMissedPipeableReplacement replaces the reported node with the
 // matched steps piped from their input via tracker.PipePipingFlowTransformations.
 fn build_missed_pipeable_replacement(
