@@ -4,6 +4,7 @@ import (
 	"github.com/effect-ts/tsgo/internal/fixable"
 	"github.com/effect-ts/tsgo/internal/rewriter"
 	"github.com/effect-ts/tsgo/internal/rules"
+	"github.com/effect-ts/tsgo/internal/typeparser"
 	"github.com/microsoft/TypeScript/tsc/shim/ast"
 	tsdiag "github.com/microsoft/TypeScript/tsc/shim/diagnostics"
 	"github.com/microsoft/TypeScript/tsc/shim/ls"
@@ -40,6 +41,20 @@ func runMissedPipeableOpportunityFix(ctx *fixable.Context) []ls.CodeAction {
 	}
 	if match == nil {
 		return nil
+	}
+
+	for i := match.PipeableStartIndex + 1; i < match.ReportedCount; i++ {
+		step := match.Flow.Transformations().At(i)
+		if step.Kind() != typeparser.TransformationKindDataFirst {
+			continue
+		}
+		for _, arg := range step.Args().All() {
+			if !ast.IsFunctionExpressionOrArrowFunction(ast.SkipParentheses(arg)) &&
+				!ctx.TypeParser.IsExpressionValueStableAtLocation(arg, match.Node) &&
+				!ctx.TypeParser.IsDeclarationFileModuleConstant(arg) {
+				return nil
+			}
+		}
 	}
 
 	if action := ctx.NewFixAction(fixable.FixAction{
