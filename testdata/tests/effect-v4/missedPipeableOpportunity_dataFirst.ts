@@ -48,3 +48,11 @@ declare function jsonOf<A>(value: Option.Option<A>): Option.Option<A>
 declare function jsonOf(options: { readonly space: number }): Option.Option<unknown>
 // should trigger only on the run before the overloaded call, which is not piped point-free
 export const overloaded = jsonOf(Option.map(Option.flatMap(option, f), g))
+
+declare function makeF(): typeof f
+declare function makeG(): typeof g
+declare let current: typeof g
+
+export const laterFactory = Option.map(Option.flatMap(option, f), makeG())
+export const laterRead = Option.map(Option.flatMap(option, f), current)
+export const firstFactory = Option.map(Option.flatMap(option, makeF()), g)
